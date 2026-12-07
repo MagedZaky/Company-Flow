@@ -7,6 +7,17 @@ roles, answers employee HR-policy questions from the handbook (RAG), and schedul
 load on a busy HR team. It is built on **n8n Cloud + Supabase (Postgres + pgvector) + Google Gemini**, with a
 role-based web portal.
 
+## Quick navigation
+
+| If you want to… | Start here |
+|---|---|
+| Try the live portal or offline demo | [Links](#links) |
+| Understand the system design | [Architecture](#architecture) |
+| Import and configure the n8n workflows | [Credentials and import notes](#credentials-to-create-in-n8n) |
+| Call the application endpoints | [API reference](#api) |
+| Review security controls | [Access-control guide](docs/ACCESS_CONTROL.md) |
+| Review fairness and evaluation | [Bias write-up](docs/BIAS_WRITEUP.md) and [evaluation results](#success-metrics--how-we-measure-them) |
+
 ## Links
 
 | | |
@@ -145,7 +156,7 @@ automated screening + 20 s of HR review = 0.63 min (≈ 82 % less). Small study:
 
 ## Verified before hand-off
 
-Everything below ran on **n8n 2.44.4** (the current release) with Postgres 16 + pgvector 0.8, the same layout as
+Everything below ran on **n8n 2.44.4** (the version used for this verification) with Postgres 16 + pgvector 0.8, the same layout as
 Supabase. Gemini was replaced by a local mock (hand-checked extraction outputs and lexical embeddings), so these
 results prove the **plumbing**, not the AI quality.
 
