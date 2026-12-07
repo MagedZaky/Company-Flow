@@ -1,0 +1,198 @@
+{
+  "name": "CF-00 System – Error Handler & Data Retention",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## CF-00 · System — Error Handler & Data Retention\n**Error branch:** every CompanyFlow workflow points its *Settings → Error workflow* here. A failure is summarised **without input data** (no résumés, passwords or tokens), written to the tamper-evident `audit_log`, and e-mailed to the team.\n\n**Retention branch:** every Sunday 03:00 Cairo: delete chat memory older than 90 days and anonymise candidates whose applications closed more than 12 months ago (data minimisation, Egypt PDPL 151/2020).\n\nSetup: Postgres credential · Gmail credential (or disable the e-mail node) · change the alert address.",
+        "height": 300,
+        "width": 760,
+        "color": 7
+      },
+      "id": "dd9d3335-78bf-4019-8e2e-f5951dc50020",
+      "name": "Sticky Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9b2179d1-a07a-4847-9841-58bf8ef04c3c",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        64,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// CF-00 · \"Summarize Error (no PII)\" — only metadata is kept; node input data (résumés,\n// passwords, tokens) is never copied into the audit log or the alert e-mail.\nconst e = $input.first().json;\nconst exec = e.execution || {};\nconst wf = e.workflow || {};\nconst err = exec.error || (e.trigger && e.trigger.error) || {};\nconst scrub = s => String(s || '')\n  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL]')\n  .replace(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/g, '[JWT]')\n  .replace(/(password|secret|api[_-]?key|token)[\"'\\s:=]+[^\\s\"',}]+/gi, '$1=[REDACTED]')\n  .slice(0, 600);\nconst name = wf.name || 'unknown workflow';\nreturn [{ json: {\n  workflow_id: wf.id || null,\n  workflow_name: name,\n  execution_id: exec.id ? String(exec.id) : null,\n  execution_url: exec.url || null,\n  failed_node: exec.lastNodeExecuted || (err.node && err.node.name) || null,\n  error_message: scrub(err.message || err.description || 'Unknown error'),\n  mode: exec.mode || null,\n  at: new Date().toISOString(),\n  severity: /CF-0[1357]/.test(name) ? 'HIGH' : 'MEDIUM',\n} }];\n"
+      },
+      "id": "5861b667-363a-4703-ba47-27f0a9b144c7",
+      "name": "Summarize Error (no PII)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.cf_log($1::jsonb) as result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify({ action: 'workflow_error', outcome: 'error', actor_role: 'system', entity_type: 'workflow', entity_id: $json.workflow_name, details: $json, workflow: $json.workflow_name, execution_id: $json.execution_id }) ] }}"
+        }
+      },
+      "id": "b5894bab-8fd6-4b67-9b84-8f70a18fb83e",
+      "name": "Write Error to Audit Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        544,
+        384
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "HBy3Oge2VHp13sqp",
+          "name": "CF Postgres (Supabase)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "companyflow.hr.demo@gmail.com",
+        "subject": "=[CompanyFlow] {{ $('Summarize Error (no PII)').first().json.severity }} — {{ $('Summarize Error (no PII)').first().json.workflow_name }} failed",
+        "message": "=<p><b>Workflow:</b> {{ $('Summarize Error (no PII)').first().json.workflow_name }}<br><b>Node:</b> {{ $('Summarize Error (no PII)').first().json.failed_node }}<br><b>Error:</b> {{ $('Summarize Error (no PII)').first().json.error_message }}<br><b>When:</b> {{ $('Summarize Error (no PII)').first().json.at }}<br><b>Execution:</b> <a href=\"{{ $('Summarize Error (no PII)').first().json.execution_url }}\">open in n8n</a></p><p>Audit log row: {{ $json.result.audit_id }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "bb501790-099a-4415-b126-44ab51dbe43b",
+      "name": "Alert Team by Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        784,
+        384
+      ],
+      "webhookId": "8e5a5505-473a-4c22-a4ce-16038deaf0e1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gZ6z2WIHfoCqs8x1",
+          "name": "CF Gmail"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Change sendTo to your team's address. Disable this node if you have no Gmail credential."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 3
+            }
+          ]
+        }
+      },
+      "id": "9b3ad2f8-f00d-4eb7-a9a1-514662ae9259",
+      "name": "Every Sunday 03:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        64,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.cf_retention_purge($1::jsonb) as result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify({ chat_days: 90, candidate_days: 365 }) ] }}"
+        }
+      },
+      "id": "526d9fdd-6092-47c0-9283-aa4313129b80",
+      "name": "Purge Chats & Anonymise Old Candidates",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        304,
+        640
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "HBy3Oge2VHp13sqp",
+          "name": "CF Postgres (Supabase)"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Summarize Error (no PII)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Error (no PII)": {
+      "main": [
+        [
+          {
+            "node": "Write Error to Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Error to Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Alert Team by Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Sunday 03:00": {
+      "main": [
+        [
+          {
+            "node": "Purge Chats & Anonymise Old Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "dc1c0944-7c68-4229-ac03-3860f9670382",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7ad33b16c534548e5f79933cbfe5a7570beadf5f0c11a86403552601db7cb54d"
+  },
+  "nodeGroups": [],
+  "id": "Jfaby4s1AmBFW2v4",
+  "tags": []
+}

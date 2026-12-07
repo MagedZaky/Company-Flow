@@ -1,0 +1,437 @@
+{
+  "name": "CF-01 Auth API (Login & Register)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## CF-01 · Auth API  `POST /webhook/cf/auth`\nBody: `{action:'login'|'register', email, password, full_name?}` → `{token, user}`\n\n• Passwords are checked **inside Postgres with bcrypt** (`crypt()`), never compared in n8n.\n• 5 wrong passwords → account locked 15 min. Every attempt is audited.\n• Only **candidates** can self-register; employee/HR accounts are created by an admin in SQL.\n• The JWT is signed with the secret in the **CF JWT Signing Key** credential (HS256, 4 h candidates / 8 h staff).\n• Workflow settings: executions are **not saved** (they would contain passwords).",
+        "height": 330,
+        "width": 820,
+        "color": 7
+      },
+      "id": "ba3f3a47-57a5-41b5-a5df-8d5024d598ea",
+      "name": "Sticky Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cf/auth",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "e5903138-7943-4999-8ed5-62056c21e85d",
+      "name": "POST /cf/auth",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        64,
+        416
+      ],
+      "webhookId": "58509d56-5766-4e73-9ec8-1fbb630f2ef0"
+    },
+    {
+      "parameters": {
+        "jsCode": "// CF-01 · \"Validate Auth Request\" — input validation before anything touches the database\nconst req = $input.first().json;\nconst b = req.body || {};\nconst h = req.headers || {};\nconst action = String(b.action || '').toLowerCase().trim();\nconst email = String(b.email || '').trim().toLowerCase();\nconst password = String(b.password || '');\nconst errors = [];\nif (!['login', 'register'].includes(action)) errors.push('action must be \"login\" or \"register\"');\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email) || email.length > 120) errors.push('a valid email is required');\nif (!password || password.length > 128) errors.push('password is required (max 128 characters)');\nif (action === 'register') {\n  if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\\d/.test(password)) errors.push('password needs at least 10 characters with letters and numbers');\n  if (String(b.full_name || '').trim().length < 3) errors.push('full_name is required');\n}\nreturn [{ json: {\n  ok: errors.length === 0, errors, action, email, password,\n  full_name: String(b.full_name || '').trim().slice(0, 120),\n  phone: String(b.phone || '').trim().slice(0, 30),\n  ip: String(h['x-forwarded-for'] || h['x-real-ip'] || '').split(',')[0].trim(),\n  user_agent: String(h['user-agent'] || '').slice(0, 200),\n} }];\n"
+      },
+      "id": "5289d1e2-d25f-4acc-b650-6bc7eb442225",
+      "name": "Validate Auth Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "879b8902-31be-4b06-9119-c63d34466d73",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "af59254f-47c9-4d23-83fd-f4d27abbac03",
+      "name": "Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        496,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'invalid_request', details: $json.errors } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "dcd39bee-c709-4900-9cdf-bff372ef64d8",
+      "name": "400 Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7a3e5b0f-d13d-47f0-8723-51683ea7718e",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "login",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "login"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "abd1954d-eed5-47e8-ae3e-f5ab91a276eb",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "register",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "register"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "be3f01aa-d682-4a28-a477-b14633905ffe",
+      "name": "Login or Register?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.cf_login($1::jsonb) as result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify({ email: $json.email, password: $json.password, ip: $json.ip, user_agent: $json.user_agent }) ] }}"
+        }
+      },
+      "id": "53e3c103-9e4e-4210-9152-06df2adaa817",
+      "name": "Check Password (bcrypt)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "HBy3Oge2VHp13sqp",
+          "name": "CF Postgres (Supabase)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.cf_register_candidate($1::jsonb) as result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify({ email: $json.email, password: $json.password, full_name: $json.full_name, phone: $json.phone, ip: $json.ip }) ] }}"
+        }
+      },
+      "id": "ec2e9428-3731-4437-9d35-361e33b363ed",
+      "name": "Create Candidate Account",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        496
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "HBy3Oge2VHp13sqp",
+          "name": "CF Postgres (Supabase)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "852da832-5cc5-4ea9-990d-78bae4046ee8",
+              "leftValue": "={{ $json.result.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a6a5a5f9-f974-4eb1-99c7-dcd3e176284c",
+      "name": "Credentials OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify({ sub: $json.result.user.id, email: $json.result.user.email, name: $json.result.user.full_name, role: $json.result.user.role, dept: $json.result.user.department, iss: 'companyflow', aud: 'companyflow-portal', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + ($json.result.user.role === 'candidate' ? 4 : 8) * 3600 }) }}",
+        "options": {
+          "algorithm": "HS256"
+        }
+      },
+      "id": "0e8903f4-c272-4d17-b23b-9704069ae3b6",
+      "name": "Sign Session Token (JWT)",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        304
+      ],
+      "credentials": {
+        "jwtAuth": {
+          "id": "7DtjxlRaqa5iJsob",
+          "name": "CF JWT Signing Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { token: $json.token, token_type: 'Bearer', expires_in: ($('Credentials OK?').first().json.result.user.role === 'candidate' ? 4 : 8) * 3600, user: { name: $('Credentials OK?').first().json.result.user.full_name, role: $('Credentials OK?').first().json.result.user.role, email: $('Credentials OK?').first().json.result.user.email } } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "62a64c19-1025-4142-a99b-c51c381d4695",
+      "name": "200 Token",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1664,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: $json.result.error, message: $json.result.message || null, retry_after_minutes: $json.result.retry_after_minutes || null } }}",
+        "options": {
+          "responseCode": "={{ ({ invalid_credentials: 401, account_locked: 423, email_taken: 409 })[$json.result.error] || 400 }}"
+        }
+      },
+      "id": "f5d78209-7d4a-46b4-8b30-81bf2d7cba21",
+      "name": "Auth Failed Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        528
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "POST /cf/auth": {
+      "main": [
+        [
+          {
+            "node": "Validate Auth Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Auth Request": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Login or Register?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "400 Bad Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Login or Register?": {
+      "main": [
+        [
+          {
+            "node": "Check Password (bcrypt)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Candidate Account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Password (bcrypt)": {
+      "main": [
+        [
+          {
+            "node": "Credentials OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Candidate Account": {
+      "main": [
+        [
+          {
+            "node": "Credentials OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Credentials OK?": {
+      "main": [
+        [
+          {
+            "node": "Sign Session Token (JWT)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auth Failed Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Session Token (JWT)": {
+      "main": [
+        [
+          {
+            "node": "200 Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "Jfaby4s1AmBFW2v4",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "25386905-9958-4499-8ba7-424495411faf",
+  "meta": {
+    "instanceId": "7ad33b16c534548e5f79933cbfe5a7570beadf5f0c11a86403552601db7cb54d"
+  },
+  "nodeGroups": [],
+  "id": "rrFxNKTq4PjzOSjL",
+  "tags": []
+}
